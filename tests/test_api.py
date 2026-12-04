@@ -46,7 +46,9 @@ class FakeGemini(GeminiClient):
 def client(tmp_path):
     db = Database(f"sqlite:///{tmp_path}/test.db")
     db.init()
-    settings = Settings(photo_storage_dir=str(tmp_path / "uploads"), store_processed_photos=True)
+    # the key is a placeholder: the result must not depend on the developer's or CI environment
+    settings = Settings(photo_storage_dir=str(tmp_path / "uploads"), store_processed_photos=True,
+                        gemini_api_key="placeholder")
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_gemini] = lambda: FakeGemini()
