@@ -69,6 +69,14 @@ def test_health(client):
     assert "api_key" not in body
 
 
+def test_store_false_keeps_no_copy(client):
+    r = client.post("/api/analyze-image", data={"store": "false", "element": "street"},
+                    files={"file": ("s.jpg", make_jpeg(), "image/jpeg")})
+    assert r.status_code == 200, r.text
+    assert r.json()["image_stored"] is False
+    assert not list((client.tmp_path / "uploads").glob("*.jpg"))
+
+
 def test_analyze_image_end_to_end(client):
     r = client.post(
         "/api/analyze-image",

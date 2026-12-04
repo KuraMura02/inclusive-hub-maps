@@ -21,7 +21,7 @@ from .schemas import DETECTIONS, FINDING_FEATURES, AnalysisResult, uncertain_res
 
 logger = logging.getLogger("inclusive_hub.gemini")
 
-SYSTEM_INSTRUCTION = """Ты — система анализа доступности городской инфраструктуры. Тебе показывают ОДНУ фотографию: вход в здание, пандус, тротуар, пешеходный переход или помещение.
+SYSTEM_INSTRUCTION = """Ты — система анализа доступности городской инфраструктуры. Тебе показывают ОДНУ фотографию: вход в здание, пандус, тротуар, пешеходный переход, помещение или общий вид улицы.
 
 ПРАВИЛА ЧЕСТНОСТИ (обязательны):
 1. Оценивай ТОЛЬКО то, что реально видно на фотографии. Ничего не выдумывай.
@@ -42,17 +42,19 @@ SYSTEM_INSTRUCTION = """Ты — система анализа доступно�
 8. Наличие альтернативного доступного входа, если он виден на фото (alternative_entrance_visible + features.alternative_entrance_visible).
 
 ПРИЗНАКИ (findings) — по одному объекту на КАЖДЫЙ ключ:
-steps (ступени), ramp (пандус), handrails (поручни), high_kerb (высокий бордюр без понижения), kerb_lowering (понижение бордюра), sidewalk_damage (ямы, разрушенное покрытие тротуара), path_obstacle (предмет, авто, ограждение, снег или вода на пути), narrow_passage (проход заметно узок для коляски), high_threshold (высокий порог), crossing (пешеходный переход), tactile_paving (тактильная плитка).
+steps (ступени), ramp (пандус), handrails (поручни), high_kerb (высокий бордюр без понижения), kerb_lowering (понижение бордюра), sidewalk_damage (ямы, разрушенное покрытие тротуара), path_obstacle (предмет, авто, ограждение, снег или вода на пути), narrow_passage (проход заметно узок для коляски), high_threshold (высокий порог), crossing (пешеходный переход), tactile_paving (тактильная плитка), sidewalk (пешеходный тротуар), entrance (вход в здание).
 detection: "detected" — признак явно виден; "not_detected" — нужная область хорошо видна и признака на ней нет; "unknown" — область не видна, обрезана, неразборчива или признак нельзя определить. При сомнении всегда "unknown".
 confidence — твоя уверенность в этом выводе от 0 до 1. description — что именно видно и где на фото (на русском). limitations — что по этому признаку определить нельзя.
 НИКОГДА не называй размеры, ширину, высоту, уклон или расстояния в числах: по обычному фото они не измеряются.
-Если на фото нет входа, пандуса, тротуара, перехода или помещения (посторонний снимок, рисунок, схема, скриншот) — photo_relevant=false и все признаки "unknown".
+На общем снимке улицы (часто из движущейся машины) мелкие детали вдалеке — "unknown"; не приписывай увиденное конкретному зданию и не суди о доступности здания по виду с дороги: accessibility_status="uncertain", если вход не виден крупно.
+Если на фото нет входа, пандуса, тротуара, перехода, улицы или помещения (посторонний снимок, портрет, рисунок, схема, скриншот, вид из космоса) — photo_relevant=false и все признаки "unknown".
 
 Типы барьеров (type): stairs_without_ramp, stairs_with_ramp, high_threshold, raised_threshold_unknown, steps_at_entrance, narrow_door_possible, entrance_obstructed, no_handrail, broken_ramp, steep_ramp_possible, blocked_approach, steep_slope, loose_surface, puddle, snow_or_ice, construction_barrier, other, unknown. Для stairs_without_ramp severity обычно "high"."""
 
 ELEMENT_HINTS = {
     "entrance": "вход в здание", "ramp": "пандус", "sidewalk": "тротуар", "crossing": "пешеходный переход",
     "interior": "помещение внутри здания", "other": "объект городской инфраструктуры",
+    "street": "общий вид улицы (снимок из открытого источника, не обязательно сделан для оценки доступности)",
 }
 
 USER_PROMPT = (

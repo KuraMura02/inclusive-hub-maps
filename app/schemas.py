@@ -76,6 +76,7 @@ class AccessibilityFeatures(BaseModel):
 FINDING_FEATURES = (
     "steps", "ramp", "handrails", "high_kerb", "kerb_lowering", "sidewalk_damage",
     "path_obstacle", "narrow_passage", "high_threshold", "crossing", "tactile_paving",
+    "sidewalk", "entrance",
 )
 DETECTIONS = ("detected", "not_detected", "unknown")
 

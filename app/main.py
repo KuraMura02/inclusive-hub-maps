@@ -135,6 +135,7 @@ def analyze_one(
     gemini: GeminiClient,
     db: Database,
     element: str = "other",
+    store: bool = True,
 ) -> AnalyzeImageResponse:
     try:
         processed = process_image_bytes(
@@ -151,7 +152,7 @@ def analyze_one(
     stored = store_processed_jpeg(
         processed.jpeg_bytes,
         storage_dir=settings.photo_storage_dir,
-        enabled=settings.store_processed_photos,
+        enabled=settings.store_processed_photos and store,
     )
 
     try:
@@ -221,6 +222,7 @@ async def analyze_image(
     request: Request,
     file: UploadFile = File(...),
     element: str = Form(default="other"),
+    store: bool = Form(default=True),  # false: do not keep a copy of the picture
     settings: Settings = Depends(get_settings),
     gemini: GeminiClient = Depends(get_gemini),
     db: Database = Depends(get_db),
@@ -238,6 +240,7 @@ async def analyze_image(
         gemini=gemini,
         db=db,
         element=element,
+        store=store,
     )
 
 
