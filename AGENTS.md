@@ -19,15 +19,15 @@ Two **independent** repositories in one workspace (see root `README.md`):
 
 ```bash
 # inclusive-hub-maps
-.venv/Scripts/python -m pytest -q            # 33 tests, mocked Gemini
+.venv/Scripts/python -m pytest -q            # mocked Gemini
 # kedergisiz-main
-cd kedergisiz-main/backend && ../.venv/Scripts/python -m pytest -q tests   # 11 tests
+cd kedergisiz-main/backend && ../.venv/Scripts/python -m pytest -q tests   # no network
 ```
 
 ## Run locally
 
 - inclusive-hub-maps: `uvicorn app.main:app --port 8000` (needs `GEMINI_API_KEY` for real analysis; honest 503 otherwise).
-- kedergisiz-main: `uvicorn app.main:app --app-dir backend --port 8080` with `INCLUSIVE_HUB_MAPS_URL=http://127.0.0.1:8000`. `alembic upgrade head`. App also `create_all` + seeds demo data.
+- kedergisiz-main: `uvicorn app.main:app --app-dir backend --port 8080` with `INCLUSIVE_HUB_MAPS_URL=http://127.0.0.1:8000`. `alembic upgrade head`. App also `create_all`; demo data only with `SEED_DEMO_DATA=true` (default false removes demo rows). Street data: `python -m app.routing.import_osm` from `backend/`. Design docs: `kedergisiz-main/docs/`.
 
 ## Deploy
 

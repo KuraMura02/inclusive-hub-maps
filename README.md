@@ -16,7 +16,7 @@ If this service is down, the main site keeps working (map, objects, existing rep
 
 ## What it does
 
-- Accepts a photo of a building entrance (JPEG / PNG / WEBP, ≤ `MAX_FILE_SIZE_BYTES`, default 10 MB).
+- Accepts a photo of an entrance, ramp, sidewalk, crossing or interior (form field `element`: `entrance|ramp|sidewalk|crossing|interior|other`; JPEG / PNG / WEBP, ≤ `MAX_FILE_SIZE_BYTES`, default 10 MB).
 - **Pillow**: validates real image content (magic bytes + `Image.verify`), rejects corrupt/oversized/decompression-bomb files,
   converts to RGB, downscales to `MAX_IMAGE_DIMENSION`, **strips ALL EXIF/metadata** (GPS, camera, timestamps) by re-encoding a clean JPEG.
 - **Google Gemini Vision** analyzes the photo (Russian-language descriptions), with structured JSON output (`responseMimeType=application/json` + `responseSchema`).
@@ -34,6 +34,10 @@ If this service is down, the main site keeps working (map, objects, existing rep
 4. High threshold (`features.high_threshold`, `"unknown"` when not measurable) · 5. Obstacles before entrance (`features.entrance_obstructed` + `detected_barriers`) ·
 6. Wheelchair approach possibility (`accessibility_status` + barriers; never invented) · 7. Visible door-opening features (exact width **not** claimed) ·
 8. Alternative accessible entrance if visible (`alternative_entrance_visible`).
+
+### Per-feature findings
+
+`findings` always lists every feature (`steps, ramp, handrails, high_kerb, kerb_lowering, sidewalk_damage, path_obstacle, narrow_passage, high_threshold, crossing, tactile_paving`) with `detection: detected | not_detected | unknown`, `confidence`, `description`, `limitations`. Low confidence and irrelevant photos become `unknown`. Sizes, slopes and heights are removed: a photo is not a measurement. Recognition quality on real street photos has not been evaluated.
 
 ### Output schema (required)
 
@@ -129,3 +133,9 @@ railway.toml         Railway config-as-code
 .env.example         documented env template (no real secrets)
 ```
 
+## Honesty layer
+
+- `app/quality.py` flags small, dark, washed-out or blurry photos.
+- `app/guardrails.py` can only make the model's verdict more cautious; applied rules are listed in `limitations`.
+- Gemini's unpaid tier may use submitted content to improve Google products and allow human review:
+  use a paid (billing-enabled) key for real user photos.

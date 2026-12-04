@@ -11,18 +11,23 @@ import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from . import __version__
 from .config import Settings, get_settings
 from .db import Database, get_analysis, save_analysis
 from .gemini import GeminiClient, GeminiError, GeminiNotConfigured
+from .guardrails import apply_guardrails
 from .image_processing import ImageValidationError, process_image_bytes
+from .quality import assess_quality
 from .ratelimit import RateLimiter
 from .schemas import (
+    FINDING_FEATURES,
     AnalysisResult,
+    Finding,
     AnalyzeImageResponse,
     HealthResponse,
     MultiImageAnalysisResponse,
@@ -129,6 +134,7 @@ def analyze_one(
     settings: Settings,
     gemini: GeminiClient,
     db: Database,
+    element: str = "other",
 ) -> AnalyzeImageResponse:
     try:
         processed = process_image_bytes(
@@ -149,13 +155,15 @@ def analyze_one(
     )
 
     try:
-        result, raw, ai_parsed = gemini.analyze_image_jpeg(processed.jpeg_bytes)
+        result, raw, ai_parsed = gemini.analyze_image_jpeg(processed.jpeg_bytes, element)
     except GeminiNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except GeminiError as exc:
         # Honest failure; main site keeps working without AI.
         logger.warning("Gemini error: %s", exc)
         raise HTTPException(status_code=503, detail=f"AI service unavailable: {exc}") from exc
+
+    result = apply_guardrails(result, assess_quality(processed.jpeg_bytes))
 
     rec = save_analysis(
         db,
@@ -212,6 +220,7 @@ def health(settings: Settings = Depends(get_settings)) -> HealthResponse:
 async def analyze_image(
     request: Request,
     file: UploadFile = File(...),
+    element: str = Form(default="other"),
     settings: Settings = Depends(get_settings),
     gemini: GeminiClient = Depends(get_gemini),
     db: Database = Depends(get_db),
@@ -220,13 +229,15 @@ async def analyze_image(
     if not file.filename:
         raise HTTPException(status_code=422, detail="Filename required.")
     data = await read_upload(file, settings)
-    return analyze_one(
+    return await run_in_threadpool(
+        analyze_one,
         data=data,
         filename=file.filename,
         content_type=file.content_type,
         settings=settings,
         gemini=gemini,
         db=db,
+        element=element,
     )
 
 
@@ -254,7 +265,8 @@ async def analyze_multiple_images(
     per_image: list[AnalyzeImageResponse] = []
     for f in files:
         data = await read_upload(f, settings)
-        per_image.append(analyze_one(
+        per_image.append(await run_in_threadpool(
+            analyze_one,
             data=data,
             filename=f.filename,
             content_type=f.content_type,
@@ -262,7 +274,7 @@ async def analyze_multiple_images(
             gemini=gemini,
             db=db,
         ))
-    aggregated = aggregate_results([p.result for p in per_image])
+    aggregated = apply_guardrails(aggregate_results([p.result for p in per_image]))
     return MultiImageAnalysisResponse(
         id=str(uuid.uuid4()),
         created_at=datetime.now(timezone.utc),
@@ -331,6 +343,15 @@ def aggregate_results(results: list[AnalysisResult]) -> AnalysisResult:
         return False
 
     from .schemas import AccessibilityFeatures
+
+    def merge_finding(key: str) -> Finding:
+        items = [f for r in results for f in r.findings if f.feature == key]
+        for wanted in ("detected", "unknown", "not_detected"):  # seen anywhere beats "not visible here"
+            matching = [f for f in items if f.detection == wanted]
+            if matching:
+                return max(matching, key=lambda f: f.confidence).model_copy(deep=True)
+        return Finding(feature=key)
+
     features = AccessibilityFeatures(
         ramp=merge_feature("ramp"),
         stairs=merge_feature("stairs"),
@@ -348,4 +369,6 @@ def aggregate_results(results: list[AnalysisResult]) -> AnalysisResult:
         recommendations=recommendations,
         alternative_entrance_visible=any(r.alternative_entrance_visible for r in results),
         limitations=limitations + [f"Агрегация по {len(results)} фото: выбран наиболее осторожный статус."],
+        photo_relevant=any(r.photo_relevant for r in results),
+        findings=[merge_finding(key) for key in FINDING_FEATURES],
     )

@@ -36,7 +36,7 @@ class FakeGemini(GeminiClient):
         super().__init__(api_key="k" if configured else None, model="gemini-2.5-flash", api_base="x")
         self._exc = exc
 
-    def analyze_image_jpeg(self, jpeg_bytes):
+    def analyze_image_jpeg(self, jpeg_bytes, element="other"):
         if self._exc:
             raise self._exc
         return VALID_RESULT, "{}", True

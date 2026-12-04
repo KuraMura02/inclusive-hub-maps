@@ -72,6 +72,51 @@ class AccessibilityFeatures(BaseModel):
         return _to_tri(v)
 
 
+# Visible features reported one by one. The main site uses the same keys.
+FINDING_FEATURES = (
+    "steps", "ramp", "handrails", "high_kerb", "kerb_lowering", "sidewalk_damage",
+    "path_obstacle", "narrow_passage", "high_threshold", "crossing", "tactile_paving",
+)
+DETECTIONS = ("detected", "not_detected", "unknown")
+
+
+class Finding(BaseModel):
+    feature: str
+    detection: Literal["detected", "not_detected", "unknown"] = "unknown"
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    description: str = ""
+    limitations: list[str] = Field(default_factory=list)
+
+    @field_validator("detection", mode="before")
+    @classmethod
+    def _detection(cls, v: Any) -> str:
+        v = str(v or "").strip().lower()
+        return v if v in DETECTIONS else "unknown"
+
+    @field_validator("confidence", mode="before")
+    @classmethod
+    def _confidence(cls, v: Any) -> float:
+        try:
+            return max(0.0, min(1.0, float(v)))
+        except (TypeError, ValueError):
+            return 0.0
+
+    @field_validator("limitations", mode="before")
+    @classmethod
+    def _limitations(cls, v: Any) -> list[str]:
+        if v is None:
+            return []
+        return [v] if isinstance(v, str) else [str(x) for x in v if x is not None]
+
+
+def complete_findings(items: list[Finding]) -> list[Finding]:
+    """Exactly one entry per known feature; whatever the model left out is unknown."""
+    by_key: dict[str, Finding] = {}
+    for item in items:
+        by_key.setdefault(item.feature, item)
+    return [by_key.get(key) or Finding(feature=key) for key in FINDING_FEATURES]
+
+
 class AnalysisResult(BaseModel):
     """Required AI output schema (see README)."""
 
@@ -82,6 +127,13 @@ class AnalysisResult(BaseModel):
     recommendations: list[str] = Field(default_factory=list)
     alternative_entrance_visible: bool = False
     limitations: list[Limitation] = Field(default_factory=list)
+    photo_relevant: bool = True  # false: the photo does not show a place or infrastructure
+    findings: list[Finding] = Field(default_factory=list)
+
+    @field_validator("findings", mode="before")
+    @classmethod
+    def _findings(cls, v: Any) -> list:
+        return [x for x in (v or []) if isinstance(x, Finding) or (isinstance(x, dict) and x.get("feature"))]
 
     @field_validator("accessibility_status", mode="before")
     @classmethod
@@ -121,6 +173,11 @@ class AnalysisResult(BaseModel):
             elif item is not None:
                 out.append(str(item))
         return out
+
+    @model_validator(mode="after")
+    def _all_findings(self) -> "AnalysisResult":
+        self.findings = complete_findings(self.findings)
+        return self
 
     @model_validator(mode="after")
     def _sync_alt_entrance(self) -> "AnalysisResult":

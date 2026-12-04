@@ -17,11 +17,11 @@ from typing import Any
 
 import httpx
 
-from .schemas import AnalysisResult, uncertain_result
+from .schemas import DETECTIONS, FINDING_FEATURES, AnalysisResult, uncertain_result
 
 logger = logging.getLogger("inclusive_hub.gemini")
 
-SYSTEM_INSTRUCTION = """Ты — система анализа доступности входов в здания. Тебе показывают ОДНУ фотографию входа в здание (возможно, с пандусом, лестницей, порогом, бордюром, дверью, альтернативным входом).
+SYSTEM_INSTRUCTION = """Ты — система анализа доступности городской инфраструктуры. Тебе показывают ОДНУ фотографию: вход в здание, пандус, тротуар, пешеходный переход или помещение.
 
 ПРАВИЛА ЧЕСТНОСТИ (обязательны):
 1. Оценивай ТОЛЬКО то, что реально видно на фотографии. Ничего не выдумывай.
@@ -41,10 +41,22 @@ SYSTEM_INSTRUCTION = """Ты — система анализа доступно�
 7. Видимые особенности дверного проёма (features.door_opening_visible; примечания в limitations/recommendations; точная ширина неизвестна).
 8. Наличие альтернативного доступного входа, если он виден на фото (alternative_entrance_visible + features.alternative_entrance_visible).
 
+ПРИЗНАКИ (findings) — по одному объекту на КАЖДЫЙ ключ:
+steps (ступени), ramp (пандус), handrails (поручни), high_kerb (высокий бордюр без понижения), kerb_lowering (понижение бордюра), sidewalk_damage (ямы, разрушенное покрытие тротуара), path_obstacle (предмет, авто, ограждение, снег или вода на пути), narrow_passage (проход заметно узок для коляски), high_threshold (высокий порог), crossing (пешеходный переход), tactile_paving (тактильная плитка).
+detection: "detected" — признак явно виден; "not_detected" — нужная область хорошо видна и признака на ней нет; "unknown" — область не видна, обрезана, неразборчива или признак нельзя определить. При сомнении всегда "unknown".
+confidence — твоя уверенность в этом выводе от 0 до 1. description — что именно видно и где на фото (на русском). limitations — что по этому признаку определить нельзя.
+НИКОГДА не называй размеры, ширину, высоту, уклон или расстояния в числах: по обычному фото они не измеряются.
+Если на фото нет входа, пандуса, тротуара, перехода или помещения (посторонний снимок, рисунок, схема, скриншот) — photo_relevant=false и все признаки "unknown".
+
 Типы барьеров (type): stairs_without_ramp, stairs_with_ramp, high_threshold, raised_threshold_unknown, steps_at_entrance, narrow_door_possible, entrance_obstructed, no_handrail, broken_ramp, steep_ramp_possible, blocked_approach, steep_slope, loose_surface, puddle, snow_or_ice, construction_barrier, other, unknown. Для stairs_without_ramp severity обычно "high"."""
 
+ELEMENT_HINTS = {
+    "entrance": "вход в здание", "ramp": "пандус", "sidewalk": "тротуар", "crossing": "пешеходный переход",
+    "interior": "помещение внутри здания", "other": "объект городской инфраструктуры",
+}
+
 USER_PROMPT = (
-    "Проанализируй эту фотографию входа в здание на доступность для инвалидной коляски. "
+    "Проанализируй эту фотографию на доступность для инвалидной коляски. "
     "Верни строго JSON по схеме. Поля, которые невозможно определить по фотографии, "
     "заполни значением \"unknown\" и укажи причину в limitations. Ничего не выдумывай."
 )
@@ -90,8 +102,24 @@ RESPONSE_SCHEMA: dict[str, Any] = {
         "recommendations": {"type": "ARRAY", "items": {"type": "STRING"}},
         "alternative_entrance_visible": {"type": "BOOLEAN"},
         "limitations": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "photo_relevant": {"type": "BOOLEAN"},
+        "findings": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "required": ["feature", "detection", "confidence", "description"],
+                "properties": {
+                    "feature": {"type": "STRING", "enum": list(FINDING_FEATURES)},
+                    "detection": {"type": "STRING", "enum": list(DETECTIONS)},
+                    "confidence": {"type": "NUMBER"},
+                    "description": {"type": "STRING"},
+                    "limitations": {"type": "ARRAY", "items": {"type": "STRING"}},
+                },
+            },
+        },
     },
 }
+RESPONSE_SCHEMA["required"] += ["photo_relevant", "findings"]
 
 
 class GeminiError(RuntimeError):
@@ -127,13 +155,13 @@ class GeminiClient:
     def configured(self) -> bool:
         return bool(self._api_key)
 
-    def analyze_image_jpeg(self, jpeg_bytes: bytes) -> tuple[AnalysisResult, str, bool]:
+    def analyze_image_jpeg(self, jpeg_bytes: bytes, element: str = "other") -> tuple[AnalysisResult, str, bool]:
         """Returns (validated_result, raw_response_text, ai_parsed_ok)."""
         if not self.configured:
             raise GeminiNotConfigured(
                 "Gemini API key is not configured on the server (GEMINI_API_KEY)."
             )
-        body = self._build_request(jpeg_bytes)
+        body = self._build_request(jpeg_bytes, element)
         raw = self._generate_content(body)
         text = self._extract_text(raw)
         parsed = self._parse_model_json(text)
@@ -160,13 +188,14 @@ class GeminiClient:
         )
 
     # -- internals --------------------------------------------------------
-    def _build_request(self, jpeg_bytes: bytes) -> dict[str, Any]:
+    def _build_request(self, jpeg_bytes: bytes, element: str = "other") -> dict[str, Any]:
+        hint = ELEMENT_HINTS.get(element, ELEMENT_HINTS["other"])
         return {
             "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
             "contents": [{
                 "role": "user",
                 "parts": [
-                    {"text": USER_PROMPT},
+                    {"text": f"{USER_PROMPT} Автор фото указал, что на нём: {hint} (проверь это по изображению)."},
                     {"inline_data": {
                         "mime_type": "image/jpeg",
                         "data": base64.b64encode(jpeg_bytes).decode("ascii"),
