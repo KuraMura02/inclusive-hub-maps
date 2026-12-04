@@ -1,0 +1,6 @@
+* text=auto
+Dockerfile text eol=lf
+*.py text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+*.sh text eol=lf
