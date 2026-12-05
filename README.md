@@ -104,7 +104,7 @@ tri-state honesty, EXIF stripping, size/format rejection, rate limiting, service
    `DATABASE_URL=postgresql+psycopg://...` (add Railway PostgreSQL plugin; or leave SQLite — **not durable across redeploys**, so PostgreSQL is recommended),
    `PHOTO_STORAGE_DIR=/app/storage/uploads`, `STORE_PROCESSED_PHOTOS`, `MAX_FILE_SIZE_BYTES`, `RATE_LIMIT_*`, `CORS_ORIGINS`.
    **Never put real keys in `.env.example` or committed files.**
-4. Persistent volume for `/app/storage` if photos are stored; PostgreSQL for results.
+4. Persistent volume for `/app/storage` if photos are stored (add it in Railway, not as `VOLUME` in the Dockerfile; with a volume set `RAILWAY_RUN_UID=0`, the image runs as a non-root user); PostgreSQL for results.
 5. Healthcheck: `/api/health`. Deploy. Then verify a **public URL** `https://<service>.up.railway.app/api/health` before claiming it is live.
 
 The service needs no access to the main site's database.

@@ -13,4 +13,10 @@ jobs:
       - run: pip install -r requirements.txt pytest
       - run: python -m pytest -q tests
         working-directory: .
-      - run: docker build .
+      - run: docker build -t ai:ci .
+      - name: starts with the Railway start command on the port from PORT
+        run: |
+          cmd="$(python -c 'import tomllib; print(tomllib.load(open("railway.toml","rb"))["deploy"]["startCommand"])')"
+          docker run -d --name ai -e PORT=9123 -p 9123:9123 --entrypoint /bin/sh ai:ci -c "$cmd"
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:9123/api/health && break; sleep 2; done
+          curl -fsS http://127.0.0.1:9123/api/health | grep '"status":"ok"'
